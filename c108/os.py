@@ -225,8 +225,8 @@ def tail_file(
     """
     Return the last n lines from a text or binary file.
 
-    Efficiently reads large files by seeking from the end rather than
-    reading the entire file into memory.
+    Reads large files backwards in chunks, keeping each requested line
+    intact even when it spans multiple chunks.
 
     Args:
         path: Path to the file.
@@ -319,11 +319,12 @@ def _tail_large_file(f, n: int, file_size: int) -> bytes:
     """
     chunk_size = 8192  # 8KB chunks
     lines_found = 0
-    buffer = b""
+    chunks = []
     position = file_size
 
-    # Read backwards in chunks until we find n lines
-    while position > 0 and lines_found < n:
+    # A trailing newline ends the last line. Find one more newline to
+    # guarantee that the first requested line is complete, or reach BOF.
+    while position > 0 and lines_found <= n:
         # Determine how much to read
         read_size = min(chunk_size, position)
         position -= read_size
@@ -332,18 +333,11 @@ def _tail_large_file(f, n: int, file_size: int) -> bytes:
         f.seek(position)
         chunk = f.read(read_size)
 
-        # Prepend to buffer
-        buffer = chunk + buffer
-
-        # Count newlines in buffer
-        lines_found = buffer.count(b"\n")
-
-        # If we found enough lines, we can stop
-        if lines_found >= n:
-            break
+        chunks.append(chunk)
+        lines_found += chunk.count(b"\n")
 
     # Split into lines and take last n
-    lines = buffer.splitlines(keepends=True)
+    lines = b"".join(reversed(chunks)).splitlines(keepends=True)
 
     # Handle edge case: if file doesn't end with newline, last line won't have one
     # but splitlines still treats it as a line, which is correct

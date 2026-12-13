@@ -439,11 +439,25 @@ class TestAtomicOpen:
 
 
 class TestTailFile:
+    @pytest.mark.parametrize("ending", [b"\n", b"\r\n", b""])
+    def test_line_spanning_chunks(self, tmp_path: Path, ending: bytes) -> None:
+        p = tmp_path / "multibyte.log"
+        last = "€".encode() * 6000 + ending
+        p.write_bytes(b"earlier\n" + last)
+        assert tail_file(p, n=1) == last.decode()
+        assert tail_file(p, n=1, encoding=None) == last
+
+    def test_requested_lines_start_before_chunk(self, tmp_path: Path) -> None:
+        p = tmp_path / "fixed.log"
+        lines = [f"{i:04d}-".encode() + b"x" * 94 + b"\n" for i in range(200)]
+        p.write_bytes(b"".join(lines))
+        assert tail_file(p, n=82, encoding=None) == b"".join(lines[-82:])
+
     def test_small_text_tail(self, tmp_path: Path) -> None:
         """Return last lines for a small text file."""
         p = tmp_path / "small.txt"
         lines = [f"line{i}\n" for i in range(1, 6)]
-        p.write_text("".join(lines), encoding="utf-8")
+        p.write_text("".join(lines), encoding="utf-8", newline="")
         out = tail_file(p, n=3, encoding="utf-8", errors="strict")
         assert out == "".join(lines[-3:])
 
@@ -452,7 +466,7 @@ class TestTailFile:
         p = tmp_path / "large.txt"
         # Create >8KB content to trigger large-file path
         lines = [("X" * 100) + f"_{i}\n" for i in range(120)]
-        p.write_text("".join(lines), encoding="utf-8")
+        p.write_text("".join(lines), encoding="utf-8", newline="")
         out = tail_file(p, n=10, encoding="utf-8", errors="strict")
         assert out == "".join(lines[-10:])
 
@@ -499,7 +513,7 @@ class TestTailFile:
     def test_no_trailing_newline(self, tmp_path: Path) -> None:
         """Handle last line without trailing newline."""
         p = tmp_path / "no_newline.txt"
-        p.write_text("a\nb\nc", encoding="utf-8")
+        p.write_text("a\nb\nc", encoding="utf-8", newline="")
         out = tail_file(p, n=2, encoding="utf-8", errors="strict")
         assert out == "b\nc"
 
@@ -507,7 +521,7 @@ class TestTailFile:
         """Return all lines when n exceeds count."""
         p = tmp_path / "few.txt"
         lines = ["one\n", "two\n", "three\n"]
-        p.write_text("".join(lines), encoding="utf-8")
+        p.write_text("".join(lines), encoding="utf-8", newline="")
         out = tail_file(p, n=10, encoding="utf-8", errors="strict")
         assert out == "".join(lines)
 
